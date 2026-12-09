@@ -4,24 +4,29 @@ const article = new mongoose.Schema(
   {
     art: {
       type: String,
-      require: true,
+      required: true,
       unique: true,
       minlength: 1,
       maxlength: 20,
     },
     name: {
       type: String,
-      require: true,
+      required: true,
       unique: true,
       minlength: 1,
       maxlength: 500,
     },
     place: {
       type: Array,
-      require: true,
+      required: true,
     },
   },
-  { versionKey: false }
+  { versionKey: false, autoCreate: false, autoIndex: false }
 );
 
-module.exports = mongoose.model('article', article);
+const Article = mongoose.model('article', article);
+
+// autoIndex отключён в схеме, поэтому индексы основной коллекции создаются здесь
+Article.createIndexes().catch((e) => console.log(e));
+
+module.exports = Article;

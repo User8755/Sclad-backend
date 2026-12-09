@@ -1,53 +1,40 @@
-const Excel = require('exceljs');
+const crypto = require('crypto');
 
-module.exports.createData = (req, res, next) => {
-  const workbook = new Excel.Workbook();
-  workbook.xlsx
-    .load(req.files.file.data)
-    .then(() => {
-      const worksheet = workbook.getWorksheet(1);
-      const cell = (lit, num) => worksheet.getCell(lit + num);
+const httpError = (statusCode, message) =>
+  Object.assign(new Error(message), { statusCode });
 
-      const { lastRow } = worksheet;
-      const arr = [];
+const hash = (value) => crypto.createHash('sha256').update(value).digest();
 
-      for (let startRow = 5; startRow <= lastRow.number; startRow += 1) {
-        const currentRow = { art: '', name: '', place: '' };
-        currentRow.art = cell('A', startRow).value.trim();
-        currentRow.name = cell('D', startRow).value.trim();
-        currentRow.place = '' || cell('F', startRow).value.trim();
+// Проверка включается, только если задан API_TOKEN
+module.exports.checkToken = (token) => (req, res, next) => {
+  if (!token) return next();
 
-        arr.push(currentRow);
-      }
-      const uniqArt = [];
-      arr.forEach((i) => {
-        const obj = { art: i.art, name: i.name, place: [] };
-        if (!uniqArt.some((s) => s.art === i.art)) {
-          arr
-            .filter((f) => f.art === i.art)
-            .forEach((d) => obj.place.push(d.place));
-          uniqArt.push(obj);
-        }
-      });
-      req.data = uniqArt;
-
-      next();
-    })
-    .catch((e) => next(e));
+  const header = req.get('authorization') || '';
+  if (crypto.timingSafeEqual(hash(header), hash(`Bearer ${token}`))) {
+    return next();
+  }
+  return next(httpError(401, 'Необходима авторизация'));
 };
 
 module.exports.createBodyData = (req, res, next) => {
-  const uniqArt = [];
-  req.body.forEach((i) => {
-    const obj = { art: i.art, name: i.name, place: [] };
-    if (!uniqArt.some((s) => s.art === i.art)) {
-      req.body
-        .filter((f) => f.art === i.art)
-        .forEach((d) => obj.place.push(d.place));
-      uniqArt.push(obj);
+  const { body } = req;
+
+  // Пустой список нельзя пропускать: он заменил бы собой всю таблицу
+  if (!Array.isArray(body) || body.length === 0) {
+    return next(httpError(400, 'Ожидается непустой массив позиций'));
+  }
+  if (!body.every((i) => i && typeof i === 'object' && !Array.isArray(i))) {
+    return next(httpError(400, 'Каждая позиция должна быть объектом'));
+  }
+
+  const articles = new Map();
+  body.forEach(({ art, name, place }) => {
+    if (!articles.has(art)) {
+      articles.set(art, { art, name, place: [] });
     }
+    articles.get(art).place.push(place);
   });
-  req.data = uniqArt;
-  console.log(req.data)
-  next();
-}
+  req.data = [...articles.values()];
+
+  return next();
+};
